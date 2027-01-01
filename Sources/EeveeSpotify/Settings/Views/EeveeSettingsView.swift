@@ -91,7 +91,7 @@ struct EeveeSettingsView: View {
         return [SettingsEntry(key: pixieDownloadsKey, icon: "arrow.down.circle.fill", color: .green) { AnyView(EmptyView()) }]
     }
 
-    private static let groups: [SettingsGroup] = [
+        private static let groups: [SettingsGroup] = [
         SettingsGroup(key: "settings_group_listening", entries: [
             SettingsEntry(key: "patching", icon: "hammer.fill", color: .orange) { AnyView(EeveePatchingSettingsView()) },
         ] + pixieDownloadsEntries),
