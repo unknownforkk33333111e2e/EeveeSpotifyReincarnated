@@ -52,7 +52,7 @@ func activateV91ServerSidedReminderIfAvailable() {
 
 func activatePremiumPatchingGroup() {
     BasePremiumPatchingGroup().activate()
-    
+
     if EeveeSpotify.hookTarget == .lastAvailableiOS14 {
         IOS14PremiumPatchingGroup().activate()
     }
@@ -69,7 +69,7 @@ func activatePremiumPatchingGroup() {
     else {
         NonIOS14PremiumPatchingGroup().activate()
         activateStatefulPlayerCaptureIfAvailable()
-        
+
         if EeveeSpotify.hookTarget == .lastAvailableiOS15 {
             IOS14And15PremiumPatchingGroup().activate()
         }
@@ -182,27 +182,20 @@ func eeveeEnvFlag(_ name: String) -> Bool {
     return s == "1" || s == "true" || s == "yes" || s == "y"
 }
 
-// Swift global initialization runs once, even if Orion reinitializes the tweak.
-private let pixieStartupLog: Void = {
-    DispatchQueue.main.async {
-        writeDebugLog("[INIT] \(EeveePixieStartupSummary())")
-    }
-}()
-
 struct EeveeSpotify: Tweak {
     static let version = "7.6.0"
     static let buildNumber = "1"
     static let spotifyVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
     static let repoSlug = GeneratedConfig.repoSlug
-    
+
     static var hookTarget: VersionHookTarget {
         let version = spotifyVersion
-        
+
         eeveeLog("[EeveeSpotify] Detected Spotify version: \(version)")
-        
+
         return VersionHookTarget.forSpotifyVersion(version)
     }
-    
+
     // MARK: - Non-fatal hook error handling
     // Orion's default fatalErrors on any failed hook, including DefaultGroup hooks activated before init().
     static func handleError(_ error: OrionHookError) {
@@ -214,7 +207,6 @@ struct EeveeSpotify: Tweak {
 
     init() {
         eeveeBreadcrumb("Tweak init() entered")
-        _ = pixieStartupLog
         // A stale flag cancels the next bootstrap and hangs the splash screen.
         UserDefaults.hasPatchedBootstrap = false
 
@@ -230,55 +222,10 @@ struct EeveeSpotify: Tweak {
         // does within a second of launch.
         activateNebulaAttributes()
 
-        activateTelemetryBlock()
-        activateTheme()
-        activateLiquidGlass()
-        activatePlayerGestures()
-        activatePlayerHaptics()
-        activateSpeedPitch()
-        activateHomeDeclutter()
-        activateGlassCustomTabs()
-        activateHomeGradient()
-        activateArtistHides()
-        activatePlaylistHides()
-        if UserDefaults.patchType.isPatching,
-           NSClassFromString(LocalPlaylistDownloadHeaderHook.targetName) != nil {
-            LocalPlaylistDownloadGroup().activate()
-        }
-        HideJam.activate()
-        NativeOfflineLyrics.shared.start()
-        EeveeOfflineLyricsDownloader.shared.start()
-        if UserDefaults.experimentsOptions.showInstagramDestination {
-            RemoteFlags.shared.force(InstagramShareFlags.all, by: "Instagram")
-        }
-        if pixieCompanionPresent {
-            // The server may hide Offline Backup's switch (Settings → Offline access). Only the row is shown,
-            // the switch stays the user's.
-            RemoteFlags.shared.force(["ios-feature-settings.enable_offline_listening_toggle": true], by: "Pixie")
-            // Spotify's own "Manage downloads" (album/playlist "..." menu → devices screen) sends the native
-            // AddDownload/RemoveDownload with a device, so Pixie needs nothing extra once the entry is shown.
-            RemoteFlags.shared.force([
-                "ios-feature-remotedownloads-ui.enable_remote_downloads": true,
-                "ios-feature-remotedownloads-offline2.enable_manager": true,
-                "ios-feature-remotedownloads-offline2.enable_all_devices": true,
-            ], by: "Pixie remote downloads")
-        }
-        activateRemoteFlags()
-        activateRatingPromptBlock()
-
-        activateEeveeCrossfadeForce()
-        activateEeveeAdBlockerExtended()
-        activateUpsellPopupBlocker()
-        activateUpsellServiceBlocker()
-        activateClientMessagingPlatformBlocker()
-
         if NSClassFromString("HUBViewModelBuilderImplementation") != nil {
             AdBlockerGroup().activate()
             eeveeLog("[EeveeSpotify] AdBlockerGroup activated")
         }
-
-        // UIPasteboard.general is a private subclass whose setters bypass the base-class hooks.
-        PasteboardConcreteSwizzler.install()
 
         // Full protection crashes some 9.1.x builds.
         if EeveeSpotify.hookTarget == .v91 {
@@ -296,7 +243,6 @@ struct EeveeSpotify: Tweak {
         writeDebugLog("[INIT] iOS: \(iosVersion), Device: \(deviceModel)")
         writeDebugLog("[INIT] Hook target: \(EeveeSpotify.hookTarget)")
         writeDebugLog("[INIT] Patch type: \(UserDefaults.patchType)")
-        writeDebugLog("[INIT] Lyrics source: \(UserDefaults.lyricsSource)")
         writeDebugLog("[INIT] tweakInitTime: \(tweakInitTime)")
 
         activateCarPlayCrashFix()
@@ -343,57 +289,6 @@ struct EeveeSpotify: Tweak {
                 SpotifySessionResponsesGroup().activate()
             }
 
-            let lyricsEnabled = UserDefaults.lyricsSource.isReplacingLyrics
-
-            if lyricsEnabled {
-                let fullscreenOK: Bool = {
-                    if let cls = NSClassFromString("Lyrics_FullscreenElementPageImpl.FullscreenElementViewController") {
-                        return class_getInstanceMethod(cls, #selector(UIViewController.viewDidLoad)) != nil
-                    }
-                    return false
-                }()
-
-                let npvOK: Bool = {
-                    if let cls = NSClassFromString("NowPlaying_ScrollImpl.NPVScrollViewController") {
-                        return class_getInstanceMethod(cls, #selector(UIViewController.viewWillAppear(_:))) != nil
-                            && class_getInstanceMethod(cls, #selector(UIViewController.viewWillDisappear(_:))) != nil
-                    }
-                    return false
-                }()
-
-                if fullscreenOK {
-                    BaseLyricsGroup().activate()
-                } else {
-                    writeDebugLog("[INIT] Skipped BaseLyricsGroup (fullscreen VC missing)")
-                }
-
-                if npvOK {
-                    V91LyricsGroup().activate()
-                } else {
-                    writeDebugLog("[INIT] Skipped V91LyricsGroup (NPVScrollViewController missing)")
-                }
-
-                if NativeOfflineLyrics.shared.isActive,
-                   let cls = NSClassFromString("SPTPlayerTrack"),
-                   class_getInstanceMethod(cls, NSSelectorFromString("metadata")) != nil,
-                   class_getInstanceMethod(cls, NSSelectorFromString("URI")) != nil {
-                    NativeLyricsAvailabilityGroup().activate()
-                    writeDebugLog("[INIT] Native lyrics availability: has_lyrics for tracks with saved provider lyrics")
-                } else {
-                    writeDebugLog("[INIT] Skipped NativeLyricsAvailabilityGroup (native offline lyrics inactive or SPTPlayerTrack metadata/URI missing)")
-                }
-
-                // Force has_lyrics in track metadata so the client also requests lyrics for tracks Spotify
-                // has none for — without the request there is nothing for the hooks above to replace.
-                if let cls = NSClassFromString("SPTPlayerTrack"),
-                   class_getInstanceMethod(cls, NSSelectorFromString("metadata")) != nil {
-                    LyricsAvailabilityGroup().activate()
-                } else {
-                    writeDebugLog("[INIT] Skipped LyricsAvailabilityGroup (SPTPlayerTrack or metadata missing)")
-                }
-
-            }
-
             if let cls = NSClassFromString("ProfileSettingsSection"),
                class_getInstanceMethod(cls, Selector(("numberOfRows"))) != nil,
                class_getInstanceMethod(cls, Selector(("didSelectRow:"))) != nil,
@@ -422,39 +317,13 @@ struct EeveeSpotify: Tweak {
                 writeDebugLog("[INIT] Settings_PlatformImpl.SettingsListViewController missing")
             }
             eeveeLog("[EeveeSpotify] Initialization complete for 9.1.x")
-            TrueShuffleHook.install()
-            activateEeveeProbes()
-            activateSponsorBlock()
-            activateKaraokeHooks()
             return
         }
 
-        // The legacy hooks only exist before Spotify 9.2.
-        if UserDefaults.experimentsOptions.showInstagramDestination,
-           NSClassFromString(SPTSharingSDKHook.targetName) != nil {
-            InstgramDestinationGroup().activate()
-        }
-        
-        if UserDefaults.darkPopUps {
-            DarkPopUps().activate()
-        }
-        
         if UserDefaults.patchType.isPatching {
             activatePremiumPatchingGroup()
         }
-        
-        if UserDefaults.lyricsSource.isReplacingLyrics {
-            BaseLyricsGroup().activate()
-            LyricsErrorHandlingGroup().activate()
-            
-            if EeveeSpotify.hookTarget == .v90 {
-                ModernLyricsGroup().activate()
-            }
-            else {
-                LegacyLyricsGroup().activate()
-            }
-        }
-        
+
         UniversalSettingsIntegrationProfileGroup().activate()
         UniversalSettingsIntegrationSettingsVCGroup().activate()
         if NSClassFromString("RootSettingsViewController") != nil {
@@ -465,9 +334,5 @@ struct EeveeSpotify: Tweak {
         }
         UniversalSettingsIntegrationNavGroup().activate()
         SettingsIntegrationGroup().activate()
-
-        activateEeveeProbes()
-        activateSponsorBlock()
-        activateKaraokeHooks()
     }
 }
